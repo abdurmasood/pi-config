@@ -198,34 +198,20 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "ask-mode.svg"), svg("⇧Tab  ask mode", COLS, rows));
 }
 
-// 4. Banner (README header)
+// 4. Banner (README header): quiet, typographic
 {
 	const width = Math.round(COLS * CW + PAD * 2);
-	const height = 210;
-	const statusY = height - 46;
-	const status = footer({ pct: 23, branch: "main", statuses: [["ask-mode", theme.fg("warning", "◉ ask")]] }).render(COLS)[0];
-	const statusSpans = parseAnsi(status)
-		.filter((s) => s.text.trim())
-		.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}">${esc(s.text)}</tspan>`)
-		.join("");
+	const height = 200;
+	const cx = width / 2;
 	const banner = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <style>
-text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;white-space:pre}
-.cursor{animation:blink 1.1s steps(1) infinite}
-@keyframes blink{50%{opacity:0}}
+.title{font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Helvetica,Arial,sans-serif;font-size:44px;font-weight:200;letter-spacing:1px}
+.tag{font-family:"SF Pro Text",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:500;letter-spacing:3.2px}
 </style>
-<defs>
-<radialGradient id="glow" cx="50%" cy="38%" r="55%">
-<stop offset="0%" stop-color="${color("accent")}" stop-opacity="0.13"/>
-<stop offset="100%" stop-color="${color("accent")}" stop-opacity="0"/>
-</radialGradient>
-</defs>
-<rect width="${width}" height="${height}" rx="12" fill="${BG}" stroke="#2a2a2a"/>
-<rect width="${width}" height="${statusY - 16}" fill="url(#glow)"/>
-<text x="${width / 2}" y="92" text-anchor="middle" style="font-size:46px;font-weight:600;letter-spacing:-1px"><tspan fill="${color("accent")}">π</tspan><tspan fill="${color("mdHeading")}"> pi-config</tspan><tspan class="cursor" fill="${color("accent")}">▍</tspan></text>
-<text x="${width / 2}" y="128" text-anchor="middle" style="font-size:15px" fill="${color("muted")}">my setup for the pi coding agent</text>
-<line x1="0" y1="${statusY - 16}" x2="${width}" y2="${statusY - 16}" stroke="${color("borderMuted")}"/>
-<text y="${statusY + 15}" style="font-size:14px">${statusSpans}</text>
+<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="14" fill="${BG}" stroke="#1c1c1c"/>
+<text x="${cx}" y="91" text-anchor="middle" class="title"><tspan fill="#f5f5f5">pi</tspan><tspan fill="${color("dim")}">-config</tspan></text>
+<line x1="${cx - 14}" y1="115" x2="${cx + 14}" y2="115" stroke="${color("accent")}" stroke-width="1"/>
+<text x="${cx}" y="141" text-anchor="middle" class="tag" fill="${color("dim")}">A SETUP FOR THE PI CODING AGENT</text>
 </svg>
 `;
 	writeFileSync(join(OUT, "banner.svg"), banner);
