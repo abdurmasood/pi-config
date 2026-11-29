@@ -1,3 +1,4 @@
 {
-  "theme": "black-mono"
+  "theme": "black-mono",
+  "hideThinkingBlock": true
 }
