@@ -46,6 +46,12 @@ Every tool call is one line. `⌃O` or a click opens the output, diffs and file 
 
 ![Quiet tools](docs/quiet-tools.svg)
 
+## Background subagents
+
+The agent can hand a self-contained job to a subagent: a separate pi with a fresh context. It keeps working while the subagent runs, and the subagent's report lands in the chat when it's done. So long jobs don't fill up the main context.
+
+Running subagents show above the editor. `/subagents` stops one. Up to 4 run at once, and ask mode blocks them.
+
 ## Also
 
 - `⌥T` cycles thinking level (moved from `⇧Tab`)
