@@ -37,6 +37,10 @@ rm -rf "$WORK"
 mkdir -p "$WORK/node_modules/@earendil-works"
 for p in "$PI_NM"/@earendil-works/*; do ln -s "$p" "$WORK/node_modules/@earendil-works/$(basename "$p")"; done
 ln -s "$CACHE/node_modules/@types" "$WORK/node_modules/@types"
+# typebox (tool parameter schemas) is a host package too
+for t in "$PI_NM/typebox" "$PI_NM/@earendil-works/pi-coding-agent/node_modules/typebox"; do
+	if [ -d "$t" ]; then ln -s "$t" "$WORK/node_modules/typebox"; break; fi
+done
 for d in extensions tests scripts themes; do [ -d "$ROOT/$d" ] && cp -R "$ROOT/$d" "$WORK/$d"; done
 
 echo '{"type":"module"}' > "$WORK/package.json"

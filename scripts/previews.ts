@@ -7,8 +7,12 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { Text } from "@earendil-works/pi-tui";
 import askMode from "../extensions/ask-mode.ts";
+import askUser, { createMenu } from "../extensions/ask-user.ts";
+import checklist, { formatChecklist } from "../extensions/checklist.ts";
 import contextFooter from "../extensions/context-footer.ts";
+import { quiet } from "../extensions/quiet-tools.ts";
 
 const OUT = process.env.OUT_DIR ?? "docs";
 const THEME = process.env.THEME_FILE ?? "themes/black-mono.json";
@@ -19,7 +23,10 @@ const themeJson = JSON.parse(readFileSync(THEME, "utf8"));
 const resolve = (v: string): string => (v?.startsWith("#") ? v : themeJson.vars[v] ?? "#e0e0e0");
 const color = (token: string) => resolve(themeJson.colors[token] ?? token);
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(";");
-const theme = { fg: (token: string, text: string) => `\x1b[38;2;${rgb(color(token))}m${text}\x1b[39m` };
+const theme = {
+	fg: (token: string, text: string) => `\x1b[38;2;${rgb(color(token))}m${text}\x1b[39m`,
+	bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
+};
 
 const BG = themeJson.export?.pageBg ?? "#000000";
 const CHROME = themeJson.export?.cardBg ?? "#121212";
@@ -27,11 +34,12 @@ const TEXT = color("text");
 
 // ---------- ANSI -> spans -> SVG ----------
 
-type Span = { text: string; fg: string; col: number };
+type Span = { text: string; fg: string; col: number; bold: boolean };
 
 function parseAnsi(line: string): Span[] {
 	const spans: Span[] = [];
 	let fg = TEXT;
+	let bold = false;
 	let col = 0;
 	for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {
 		const m = part.match(/^\x1b\[([0-9;]*)m$/);
@@ -39,10 +47,12 @@ function parseAnsi(line: string): Span[] {
 			const codes = m[1].split(";");
 			if (codes[0] === "38" && codes[1] === "2") fg = `#${codes.slice(2, 5).map((n) => (+n).toString(16).padStart(2, "0")).join("")}`;
 			else if (codes[0] === "39" || codes[0] === "0") fg = TEXT;
+			if (codes[0] === "1") bold = true;
+			else if (codes[0] === "22" || codes[0] === "0") bold = false;
 			continue;
 		}
 		if (!part) continue;
-		spans.push({ text: part, fg, col });
+		spans.push({ text: part, fg, col, bold });
 		col += [...part].length;
 	}
 	return spans;
@@ -66,7 +76,7 @@ function svg(title: string, cols: number, rows: Row[]): string {
 		if (row.bg) body.push(`<rect x="${PAD - 8}" y="${y - 2}" width="${width - PAD * 2 + 16}" height="${LH}" fill="${row.bg}"/>`);
 		const tspans = parseAnsi(row.line)
 			.filter((s) => s.text.trim())
-			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}">${esc(s.text)}</tspan>`)
+			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}"${s.bold ? ' font-weight="bold"' : ""}>${esc(s.text)}</tspan>`)
 			.join("");
 		body.push(`<text y="${y + 15}">${tspans}</text>`);
 		y += LH;
@@ -88,9 +98,11 @@ ${body.join("\n")}
 function mockPi(extra: Record<string, unknown> = {}) {
 	const handlers: Record<string, Function> = {};
 	const shortcuts: Record<string, { handler: Function }> = {};
+	const tools: Record<string, any> = {};
 	const pi: any = {
 		on: (e: string, f: Function) => (handlers[e] = f),
 		registerShortcut: (k: string, o: any) => (shortcuts[k] = o),
+		registerTool: (tool: any) => (tools[tool.name] = tool),
 		registerCommand() {},
 		appendEntry() {},
 		getActiveTools: () => ["read", "bash", "edit", "write"],
@@ -98,7 +110,7 @@ function mockPi(extra: Record<string, unknown> = {}) {
 		getThinkingLevel: () => "high",
 		...extra,
 	};
-	return { pi, handlers, shortcuts };
+	return { pi, handlers, shortcuts, tools };
 }
 
 const messages = [
@@ -198,7 +210,57 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "ask-mode.svg"), svg("⇧Tab  ask mode", COLS, rows));
 }
 
-// 4. Banner (README header): quiet, typographic
+// 4. Ask user: the real menu, after pressing "2"
+{
+	const { pi, tools } = mockPi();
+	askUser(pi);
+	const question = "Which label design do you want?";
+	const options = [{ label: "Arrow" }, { label: "Button", description: "Brackets make it look clickable" }, { label: "Pill" }];
+	const menu = createMenu(question, options, theme as any, { matches: () => false } as any, () => {}, () => {});
+	menu.handleInput!("2");
+	const rows: Row[] = [
+		{ line: tools.ask_user.renderCall({ question, options }, theme, { isPartial: true }).render(COLS)[0], bg: color("toolPendingBg") },
+		...menu.render(COLS - 4).map((line, i) => ({ line, gapBefore: i === 0 ? 14 : 0 })),
+	];
+	writeFileSync(join(OUT, "ask-user.svg"), svg("pick, don't type", COLS, rows));
+}
+
+// 5. Checklist: the real widget lines above a stand-in editor
+{
+	const { pi, tools } = mockPi();
+	checklist(pi);
+	const steps = ["Add the style file", "Update the installer", "Test it", "Push to GitHub"].map((text, i) => ({ text, done: i < 2 }));
+	const edge = theme.fg("border", "─".repeat(COLS - 4));
+	const rows: Row[] = [
+		{ line: tools.checklist.renderCall({ steps }, theme, { argsComplete: true }).render(COLS)[0], bg: color("toolSuccessBg") },
+		...formatChecklist(steps, theme as any).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 14 : 0 })),
+		{ line: edge, gapBefore: 8 },
+		{ line: "" },
+		{ line: edge },
+		{ line: footer({ pct: 23, branch: "main" }).render(COLS)[0] },
+	];
+	writeFileSync(join(OUT, "checklist.svg"), svg("checklist", COLS, rows));
+}
+
+// 6. Quiet tools: the real one-line headers (row colors as pi draws finished and failed calls)
+{
+	const cwd = "/Users/me/pnp";
+	const stub: any = { renderCall: () => new Text("", 0, 0), renderResult: () => new Text("", 0, 0) };
+	const links = /\x1b\]8;;[^\x07\x1b]*(?:\x07|\x1b\\)/g;
+	const header = (tool: string, args: any) =>
+		quiet(tool, stub).renderCall!(args, theme as any, { state: {}, expanded: false, cwd } as any).render(COLS - 2)[0].replace(links, "");
+	const ok = color("toolSuccessBg");
+	const rows: Row[] = [
+		{ line: header("bash", { command: "git status --short" }), bg: ok },
+		{ line: header("read", { path: `${cwd}/src/server/routes.ts` }), bg: ok, gapBefore: 10 },
+		{ line: header("edit", { path: `${cwd}/src/server/routes.ts` }), bg: ok, gapBefore: 10 },
+		{ line: header("bash", { command: "pnpm test\npnpm lint" }), bg: color("toolErrorBg"), gapBefore: 10 },
+		{ line: theme.fg("dim", "⌃O or a click opens the output, diffs and file previews"), gapBefore: 14 },
+	];
+	writeFileSync(join(OUT, "quiet-tools.svg"), svg("⌃O  quiet tools", COLS, rows));
+}
+
+// 7. Banner (README header): quiet, typographic
 {
 	const width = Math.round(COLS * CW + PAD * 2);
 	const height = 200;
@@ -217,4 +279,4 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "banner.svg"), banner);
 }
 
-console.log(`Wrote ${OUT}/footer.svg, context.svg, ask-mode.svg, banner.svg`);
+console.log(`Wrote ${OUT}/footer.svg, context.svg, ask-mode.svg, ask-user.svg, checklist.svg, quiet-tools.svg, banner.svg`);

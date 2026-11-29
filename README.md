@@ -28,6 +28,24 @@ Folder, branch, model, and how full the context is.
 
 ![Context breakdown](docs/context.svg)
 
+## Pick, don't type
+
+When the agent needs a decision, it shows a menu instead of asking you to type. `↑` `↓` or a number moves, `Enter` chooses, `Esc` skips.
+
+![Ask user](docs/ask-user.svg)
+
+## Checklist
+
+On longer jobs the agent lists its steps above the editor and ticks them off. `/checklist` clears the list.
+
+![Checklist](docs/checklist.svg)
+
+## Quiet tools · `⌃O`
+
+Every tool call is one line. `⌃O` or a click opens the output, diffs and file previews.
+
+![Quiet tools](docs/quiet-tools.svg)
+
 ## Also
 
 - `⌥T` cycles thinking level (moved from `⇧Tab`)

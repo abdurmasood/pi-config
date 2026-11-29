@@ -24,6 +24,8 @@ const ALWAYS_ALLOWED_TOOLS = new Set(["read", "grep", "find", "ls", "codemode"])
 // start_subagent: a subagent runs outside ask mode and could change files
 const ALWAYS_BLOCKED_TOOLS = new Set(["edit", "write", "start_subagent"]);
 const SHELL_TOOLS = new Set(["bash"]);
+// pi-config's own tools that only draw UI (ask-user.ts, checklist.ts)
+const UI_TOOLS = new Set(["ask_user", "checklist"]);
 
 // ---------- bash classification ----------
 
@@ -346,7 +348,7 @@ export default function (pi: ExtensionAPI) {
 			reason: `Ask mode: ${why}. Turn it off with shift+tab or /ask to make changes.`,
 		});
 
-		if (ALWAYS_ALLOWED_TOOLS.has(tool) || sessionAllowedTools.has(tool)) return;
+		if (ALWAYS_ALLOWED_TOOLS.has(tool) || UI_TOOLS.has(tool) || sessionAllowedTools.has(tool)) return;
 		if (ALWAYS_BLOCKED_TOOLS.has(tool)) return blocked(`\`${tool}\` is disabled`);
 
 		if (SHELL_TOOLS.has(tool)) {
