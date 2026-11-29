@@ -49,7 +49,7 @@
 		"mdQuote": "muted",
 		"mdQuoteBorder": "dim",
 		"mdHr": "dim",
-		"mdListBullet": "muted",
+		"mdListBullet": "white",
 		"toolDiffAdded": "green",
 		"toolDiffRemoved": "red",
 		"toolDiffContext": "muted",
