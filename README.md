@@ -54,7 +54,7 @@ When you have to do things yourself, the agent shows one step at a time and wait
 
 ## Recap
 
-After a break, two lines above the editor say what was done and what's next. They show after 5 quiet minutes and when you reopen a session. `/recap` shows them any time.
+After a break, a quiet grey note in the chat says the goal, the current task and what's next. It shows after 5 quiet minutes and when you reopen a session. `/recap` adds one right away.
 
 ![Recap](docs/recap.svg)
 

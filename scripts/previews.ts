@@ -13,7 +13,7 @@ import askUser, { createMenu } from "../extensions/ask-user.ts";
 import checklist, { formatChecklist } from "../extensions/checklist.ts";
 import contextFooter from "../extensions/context-footer.ts";
 import { quiet } from "../extensions/quiet-tools.ts";
-import { formatRecap } from "../extensions/recap.ts";
+import { RecapNote } from "../extensions/recap.ts";
 import stepGuide, { createGuide } from "../extensions/step-guide.ts";
 import { layout } from "../extensions/shared/above-editor.ts";
 import { widgetLines } from "../extensions/subagents.ts";
@@ -30,6 +30,7 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 
 const theme = {
 	fg: (token: string, text: string) => `\x1b[38;2;${rgb(color(token))}m${text}\x1b[39m`,
 	bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
+	italic: (text: string) => `\x1b[3m${text}\x1b[23m`,
 	strikethrough: (text: string) => `\x1b[9m${text}\x1b[29m`,
 };
 
@@ -39,28 +40,41 @@ const TEXT = color("text");
 
 // ---------- ANSI -> spans -> SVG ----------
 
-type Span = { text: string; fg: string; col: number; bold: boolean; strike: boolean };
+type Span = { text: string; fg: string; col: number; bold: boolean; italic: boolean; strike: boolean };
 
 function parseAnsi(line: string): Span[] {
 	const spans: Span[] = [];
 	let fg = TEXT;
 	let bold = false;
+	let italic = false;
 	let strike = false;
 	let col = 0;
 	for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {
 		const m = part.match(/^\x1b\[([0-9;]*)m$/);
 		if (m) {
+			// One sequence can carry several codes, e.g. "3;38;2;118;118;118" on a wrapped line.
 			const codes = m[1].split(";");
-			if (codes[0] === "38" && codes[1] === "2") fg = `#${codes.slice(2, 5).map((n) => (+n).toString(16).padStart(2, "0")).join("")}`;
-			else if (codes[0] === "39" || codes[0] === "0") fg = TEXT;
-			if (codes[0] === "1") bold = true;
-			else if (codes[0] === "22" || codes[0] === "0") bold = false;
-			if (codes[0] === "9") strike = true;
-			else if (codes[0] === "29" || codes[0] === "0") strike = false;
+			for (let i = 0; i < codes.length; i++) {
+				const code = codes[i] || "0";
+				if (code === "38" && codes[i + 1] === "2") {
+					fg = `#${codes.slice(i + 2, i + 5).map((n) => (+n).toString(16).padStart(2, "0")).join("")}`;
+					i += 4;
+				} else if (code === "39") fg = TEXT;
+				else if (code === "1") bold = true;
+				else if (code === "22") bold = false;
+				else if (code === "3") italic = true;
+				else if (code === "23") italic = false;
+				else if (code === "9") strike = true;
+				else if (code === "29") strike = false;
+				else if (code === "0") {
+					fg = TEXT;
+					bold = italic = strike = false;
+				}
+			}
 			continue;
 		}
 		if (!part) continue;
-		spans.push({ text: part, fg, col, bold, strike });
+		spans.push({ text: part, fg, col, bold, italic, strike });
 		col += [...part].length;
 	}
 	return spans;
@@ -84,7 +98,7 @@ function svg(title: string, cols: number, rows: Row[]): string {
 		if (row.bg) body.push(`<rect x="${PAD - 8}" y="${y - 2}" width="${width - PAD * 2 + 16}" height="${LH}" fill="${row.bg}"/>`);
 		const tspans = parseAnsi(row.line)
 			.filter((s) => s.text.trim())
-			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}"${s.bold ? ' font-weight="bold"' : ""}${s.strike ? ' text-decoration="line-through"' : ""}>${esc(s.text)}</tspan>`)
+			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}"${s.bold ? ' font-weight="bold"' : ""}${s.italic ? ' font-style="italic"' : ""}${s.strike ? ' text-decoration="line-through"' : ""}>${esc(s.text)}</tspan>`)
 			.join("");
 		body.push(`<text y="${y + 15}">${tspans}</text>`);
 		y += LH;
@@ -296,16 +310,15 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "step-guide.svg"), svg("one step at a time", COLS, rows));
 }
 
-// 8. Recap: the real widget lines above a stand-in editor
+// 8. Recap: the real note, under a reply, so its quiet look shows next to normal text
 {
-	const recap = { done: "Pick menu is working now. Run /reload to turn it on.", next: "Want me to build read aloud next?" };
-	const edge = theme.fg("border", "─".repeat(COLS - 4));
+	const recap = { goal: "make pi easy to read and use", task: "the pick menu, built and working", next: "Want me to build read aloud next?" };
 	const rows: Row[] = [
-		...formatRecap(recap, theme as any).map((line) => ({ line: ` ${line}` })),
-		{ line: edge, gapBefore: 8 },
+		{ line: theme.fg("userMessageText", " add a pick menu"), bg: color("userMessageBg") },
+		{ line: ` Done. ${theme.bold("The pick menu works.")} Run /reload to turn it on.`, gapBefore: 12 },
 		{ line: "" },
-		{ line: edge },
-		{ line: footer({ pct: 23, branch: "main" }).render(COLS)[0] },
+		{ line: " Want me to build read aloud next?" },
+		...new RecapNote(recap, theme as any).render(COLS - 4).map((line, i) => ({ line, gapBefore: i === 0 ? 22 : 0 })),
 	];
 	writeFileSync(join(OUT, "recap.svg"), svg("recap", COLS, rows));
 }
