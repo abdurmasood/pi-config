@@ -246,7 +246,7 @@ mkdirSync(OUT, { recursive: true });
 	const rows: Row[] = [
 		{ line: tools.checklist.renderCall({ steps }, theme, { argsComplete: true }).render(COLS)[0], bg: color("toolSuccessBg") },
 		...formatChecklist(steps, theme as any).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 14 : 0 })),
-		...widgetLines(helpers, theme.fg, 130_000, theme.bold).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 12 : 0 })),
+		...widgetLines(helpers, theme.fg, 130_000).map((line) => ({ line: ` ${line}` })),
 		{ line: edge, gapBefore: 8 },
 		{ line: "" },
 		{ line: edge },
