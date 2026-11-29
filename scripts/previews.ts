@@ -15,6 +15,7 @@ import contextFooter from "../extensions/context-footer.ts";
 import { quiet } from "../extensions/quiet-tools.ts";
 import { formatRecap } from "../extensions/recap.ts";
 import stepGuide, { createGuide } from "../extensions/step-guide.ts";
+import { layout } from "../extensions/shared/above-editor.ts";
 import { widgetLines } from "../extensions/subagents.ts";
 
 const OUT = process.env.OUT_DIR ?? "docs";
@@ -232,7 +233,7 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "ask-user.svg"), svg("pick, don't type", COLS, rows));
 }
 
-// 5. Checklist: the real widget lines above a stand-in editor
+// 5. Checklist: the real plan and helpers block above a stand-in editor
 {
 	const { pi, tools } = mockPi();
 	checklist(pi);
@@ -245,8 +246,11 @@ mkdirSync(OUT, { recursive: true });
 	const edge = theme.fg("border", "─".repeat(COLS - 4));
 	const rows: Row[] = [
 		{ line: tools.checklist.renderCall({ steps }, theme, { argsComplete: true }).render(COLS)[0], bg: color("toolSuccessBg") },
-		...formatChecklist(steps, theme as any).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 14 : 0 })),
-		...widgetLines(helpers, theme.fg, 130_000).map((line) => ({ line: ` ${line}` })),
+		...layout(
+			{ label: theme.fg("dim", "Plan · 2 of 4"), lines: formatChecklist(steps, theme as any) },
+			{ label: theme.fg("dim", "Helpers · 2 running"), lines: widgetLines(helpers, theme.fg, 130_000) },
+			COLS,
+		).map((line, i) => ({ line, gapBefore: i === 0 ? 14 : 0 })),
 		{ line: edge, gapBefore: 8 },
 		{ line: "" },
 		{ line: edge },
