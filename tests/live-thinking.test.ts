@@ -124,7 +124,7 @@ assert.deepEqual(durations.get(1000), [8_000]);
 
 // ---------- hover ----------
 
-import { hover, patchScreen } from "../extensions/live-thinking.ts";
+import { hover, patchScreen, setHover } from "../extensions/live-thinking.ts";
 
 class FakeScreen {
 	renders = 0;
@@ -160,3 +160,42 @@ assert.equal(screen.renders, 1);
 assert.notEqual(hv.render(60)[1], hoveredLine, "color changes back");
 assert.equal(hoveredLine.trim(), "[accent]> Thought for 12s");
 assert.equal(hv.render(60)[1].trim(), "[thinkingText]> Thought for 12s");
+
+// ---------- fixes from review ----------
+
+// wheel scroll and focus-out clear hover
+class FakeScreen2 {
+	renders = 0;
+	handleMouseEvent() {}
+	parseWheelEvent(data: string) {
+		return data === "WHEEL" ? { direction: 1 } : undefined;
+	}
+	handleViewportInput(_data: string) {
+		return { consume: true };
+	}
+	requestRender() {
+		this.renders++;
+	}
+}
+const screen2 = new FakeScreen2();
+patchScreen(screen2);
+for (const input of ["WHEEL", "\x1b[O"]) {
+	setHover({ component: hv, run: 0 });
+	screen2.handleViewportInput(input);
+	assert.equal(hover.current, undefined, `hover cleared by ${JSON.stringify(input)}`);
+}
+setHover({ component: hv, run: 0 });
+screen2.handleViewportInput("x");
+assert.equal((hover as any).current?.component, hv, "plain keys leave hover alone");
+setHover(undefined);
+
+// clicking the block we opened while streaming makes it the user's: no auto-collapse later
+const ck: any = new AssistantMessageComponent(undefined, true);
+const cm: any = { role: "assistant", timestamp: 9000, content: [think("live")] };
+ck.updateContent(cm, true);
+const liveRegion = () => ck.contentContainer.children.find((c: any) => typeof c.onMouse === "function");
+liveRegion().onMouse({ type: "click", button: "left" }); // collapse
+liveRegion().onMouse({ type: "click", button: "left" }); // open again
+cm.content.push(text("answer"));
+ck.updateContent(cm, false);
+assert.equal(strip(ck.render(60)[1]), "live", "stays open because the user opened it");

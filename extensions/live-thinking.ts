@@ -21,6 +21,7 @@ const WIDGET = "live-thinking-probe";
 const ENTRY_TYPE = "live-thinking";
 const SCREEN_HOOK = Symbol.for("pi-config.live-thinking.screen-hook");
 const SCREEN_PATCHED = Symbol.for("pi-config.live-thinking.screen");
+const INPUT_HOOK = Symbol.for("pi-config.live-thinking.input-hook");
 
 type Block = { type: string; thinking?: string };
 type Message = { content: Block[]; timestamp?: number };
@@ -131,12 +132,31 @@ export function patchScreen(tui: any) {
 		}
 		return result;
 	};
+	// Wheel scrolls and the window losing focus move content without a mouse move: clear hover too.
+	proto[INPUT_HOOK] = function (this: any, data: string) {
+		if (!hover.current) return;
+		if (data === "\x1b[O" || (typeof this.parseWheelEvent === "function" && this.parseWheelEvent(data))) {
+			setHover(undefined);
+			this.requestRender?.();
+		}
+	};
 	if (proto[SCREEN_PATCHED]) return;
 	const original = proto.handleMouseEvent;
 	proto.handleMouseEvent = function (this: any, raw: any) {
 		const hook = proto[SCREEN_HOOK];
 		return hook ? hook.call(this, raw, () => original.call(this, raw)) : original.call(this, raw);
 	};
+	const originalInput = proto.handleViewportInput;
+	if (typeof originalInput === "function") {
+		proto.handleViewportInput = function (this: any, data: string) {
+			try {
+				proto[INPUT_HOOK]?.call(this, data);
+			} catch {
+				/* never break input */
+			}
+			return originalInput.call(this, data);
+		};
+	}
 	proto[SCREEN_PATCHED] = true;
 }
 
@@ -149,6 +169,14 @@ export function relabel(component: AssistantComponent, message: Message, isStrea
 	const { last, active } = activeThinkingRun(message, isStreaming);
 	const runs = message.timestamp === undefined ? undefined : durations.get(message.timestamp);
 	regions.forEach((region, i) => {
+		// Once the user clicks the run we opened, it's their call: don't auto-collapse it later.
+		if (autoOpened.get(component) === i) {
+			const onClick = region.onMouse;
+			region.onMouse = (event: { type: string }) => {
+				if (event.type === "click") autoOpened.delete(component);
+				return onClick(event);
+			};
+		}
 		const hidden = component.thinkingVisibilityOverrides.get(i) ?? component.hideThinkingBlock;
 		if (!hidden || (active && i === last) || typeof region.child.setText !== "function") return;
 		const ms = runs?.[i];
@@ -263,6 +291,9 @@ export default function (pi: ExtensionAPI) {
 				durations.set(e.data.ts, e.data.runs ?? []);
 		}
 		grabTui(ctx);
+		// On startup with an existing session, pi draws the old messages after session_start,
+		// so there may be nothing to patch yet. Try again shortly after.
+		for (const ms of [0, 50, 250, 1000]) setTimeout(() => (patched ? undefined : tryPatch()), ms).unref?.();
 		if (patched) refreshAll();
 		else tryPatch();
 	});
@@ -270,7 +301,10 @@ export default function (pi: ExtensionAPI) {
 		grabTui(ctx);
 		tryPatch();
 	});
-	pi.on("message_update", async () => tryPatch());
+	pi.on("message_update", async () => {
+		tryPatch();
+		if (tui) patchScreen(tui); // the user may have switched to full-screen since
+	});
 	pi.on("message_end", async (event) => {
 		const msg = event.message as any;
 		if (msg?.role !== "assistant" || typeof msg.timestamp !== "number") return;
