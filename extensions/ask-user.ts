@@ -7,7 +7,8 @@
  * - enter chooses, escape skips
  * - the last entry lets you type your own answer
  *
- * Number keys only move the highlight, so a slip never sends an answer.
+ * Number keys only move the highlight. Enter is ignored for a moment after the
+ * menu appears and while the key is held down. So a slip never sends an answer.
  * Escape ends the turn without another model reply.
  * Outside the TUI (RPC mode) it falls back to pi's plain select dialog.
  */
@@ -18,10 +19,25 @@ import { Type } from "typebox";
 
 const TOOL = "ask_user";
 const OTHER_LABEL = "Type my own answer";
+/** Enter does nothing this long after a menu appears: it may have been meant for the editor. */
+const SETTLE_MS = 600;
+/** Enter presses closer together than this are one held key repeating, not new presses. */
+const REPEAT_MS = 200;
 
 interface Option {
 	label: string;
 	description?: string;
+}
+
+export interface MenuConfig {
+	/** A small line above the question, e.g. "Step 2 of 4". */
+	heading?: string;
+	/** Add the row for typing an answer (default true). */
+	other?: boolean;
+	/** What escape does, as one word for the key hints (default "skip"). */
+	escape?: string;
+	/** The clock, so tests need not wait. */
+	now?: () => number;
 }
 
 interface Details {
@@ -45,7 +61,7 @@ const Params = Type.Object({
 
 /**
  * The menu. `done(index)` reports the chosen row (`options.length` is the "type my own" row),
- * `done(undefined)` a skip.
+ * `done(undefined)` a skip. step-guide.ts shows its steps with it too.
  */
 export function createMenu(
 	question: string,
@@ -54,8 +70,12 @@ export function createMenu(
 	keybindings: Pick<KeybindingsManager, "matches">,
 	requestRender: () => void,
 	done: (index: number | undefined) => void,
+	config: MenuConfig = {},
 ): Component {
-	const rows: Option[] = [...options, { label: OTHER_LABEL }];
+	const rows: Option[] = config.other === false ? [...options] : [...options, { label: OTHER_LABEL }];
+	const now = config.now ?? Date.now;
+	const opened = now();
+	let lastEnter = Number.NEGATIVE_INFINITY;
 	let selected = 0;
 	let cache: { width: number; lines: string[] } | undefined;
 
@@ -80,6 +100,10 @@ export function createMenu(
 
 			const border = theme.fg("accent", "─".repeat(w));
 			lines.push(border);
+			if (config.heading) {
+				add(" ", 1, theme.fg("muted", config.heading));
+				lines.push("");
+			}
 			add(" ", 1, theme.bold(theme.fg("text", question)));
 			lines.push("");
 			rows.forEach((row, i) => {
@@ -90,7 +114,7 @@ export function createMenu(
 			});
 			lines.push("");
 			const keys = rows.length > 9 ? "↑↓" : `↑↓ or 1-${rows.length}`;
-			lines.push(truncateToWidth(theme.fg("muted", ` ${keys} to move · Enter to choose · Esc to skip`), w));
+			lines.push(truncateToWidth(theme.fg("muted", ` ${keys} to move · Enter to choose · Esc to ${config.escape ?? "skip"}`), w));
 			lines.push(border);
 
 			cache = { width, lines };
@@ -99,8 +123,12 @@ export function createMenu(
 		handleInput(data: string): void {
 			if (keybindings.matches(data, "tui.select.up")) move(selected - 1);
 			else if (keybindings.matches(data, "tui.select.down")) move(selected + 1);
-			else if (keybindings.matches(data, "tui.select.confirm")) done(selected);
-			else if (keybindings.matches(data, "tui.select.cancel")) done(undefined);
+			else if (keybindings.matches(data, "tui.select.confirm")) {
+				const at = now();
+				const slip = at - opened < SETTLE_MS || at - lastEnter < REPEAT_MS;
+				lastEnter = at;
+				if (!slip) done(selected);
+			} else if (keybindings.matches(data, "tui.select.cancel")) done(undefined);
 			else if (/^[1-9]$/.test(data) && Number(data) <= rows.length) move(Number(data) - 1);
 		},
 		invalidate(): void {

@@ -46,6 +46,18 @@ Every tool call is one line. `⌃O` or a click opens the output, diffs and file 
 
 ![Quiet tools](docs/quiet-tools.svg)
 
+## One step at a time
+
+When you have to do things yourself, the agent shows one step at a time and waits. `Enter` says done, "I'm stuck" asks for help, `Esc` closes it.
+
+![Step guide](docs/step-guide.svg)
+
+## Recap
+
+After a break, two lines above the editor say what was done and what's next. They show after 10 quiet minutes and when you reopen a session. `/recap` shows them any time.
+
+![Recap](docs/recap.svg)
+
 ## Background subagents
 
 The agent can hand a self-contained job to a subagent: a separate pi with a fresh context. It keeps working while the subagent runs, and the subagent's report lands in the chat when it's done. So long jobs don't fill up the main context.

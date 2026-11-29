@@ -14,6 +14,8 @@ const keybindings: any = { matches: (data: string, id: string) => KEYS[id] === d
 
 // ---------- the menu ----------
 
+let clock = 0;
+const now = () => clock;
 const picks: (number | undefined)[] = [];
 let renders = 0;
 const menu = createMenu(
@@ -23,6 +25,7 @@ const menu = createMenu(
 	keybindings,
 	() => renders++,
 	(index) => picks.push(index),
+	{ now },
 );
 const shown = (width = 40) => [...menu.render(width)];
 
@@ -31,7 +34,7 @@ assert.ok(shown().includes(" > 1. Arrow"), "the first row starts selected");
 assert.ok(shown().includes("   2. Button"));
 assert.ok(shown().includes("      Looks clickable"));
 assert.ok(shown().includes("   3. Type my own answer"), "adds a row for typing an answer");
-assert.ok(shown().some((l) => l.includes("↑↓ or 1-3 to move")));
+assert.ok(shown(60).some((l) => l.includes("↑↓ or 1-3 to move · Enter to choose · Esc to skip")));
 for (const width of [40, 12, 1]) for (const l of shown(width)) assert.ok(visibleWidth(l) <= width, `fits ${width}: ${l}`);
 
 menu.handleInput!("2");
@@ -43,11 +46,36 @@ menu.handleInput!("DOWN");
 menu.handleInput!("DOWN");
 assert.ok(shown().includes(" > 3. Type my own answer"), "stops at the last row");
 menu.handleInput!("UP");
+assert.equal(renders, 4, "asks for a redraw on every move");
+
+// Enter right after the menu appears was probably meant for the editor
+clock = 300;
+menu.handleInput!("ENTER");
+assert.deepEqual(picks, [], "too soon after the menu appeared");
+// ...and a held key keeps repeating: none of those count either
+for (clock = 380; clock < 2000; clock += 80) menu.handleInput!("ENTER");
+assert.deepEqual(picks, [], "a held Enter never chooses");
+// a new press after letting go does
+clock += 300;
 menu.handleInput!("ENTER");
 assert.deepEqual(picks, [1]);
 menu.handleInput!("ESC");
-assert.deepEqual(picks, [1, undefined]);
-assert.equal(renders, 4, "asks for a redraw on every move");
+assert.deepEqual(picks, [1, undefined], "escape needs no wait");
+
+// other screens reuse the menu: a heading, no "type my own" row, their own word for escape
+const plain = createMenu("Open Settings.", [{ label: "Done" }, { label: "I'm stuck" }], theme, keybindings, () => {}, () => {}, {
+	heading: "Step 2 of 4",
+	other: false,
+	escape: "close",
+});
+const drawn = [...plain.render(60)];
+assert.ok(drawn.indexOf(" Step 2 of 4") > 0 && drawn.indexOf(" Step 2 of 4") < drawn.indexOf(" Open Settings."), "the heading sits above the question");
+assert.ok(!drawn.some((l) => l.includes("Type my own answer")));
+assert.ok(drawn.some((l) => l.includes("↑↓ or 1-2 to move · Enter to choose · Esc to close")));
+
+// From here on the real clock would make every Enter "too soon": let each look at it be a second later.
+let fakeTime = 1_000_000;
+Date.now = () => (fakeTime += 1000);
 
 // ---------- the tool ----------
 

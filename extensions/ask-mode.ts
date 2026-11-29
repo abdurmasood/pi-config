@@ -24,8 +24,8 @@ const ALWAYS_ALLOWED_TOOLS = new Set(["read", "grep", "find", "ls", "codemode"])
 // start_subagent: a subagent runs outside ask mode and could change files
 const ALWAYS_BLOCKED_TOOLS = new Set(["edit", "write", "start_subagent"]);
 const SHELL_TOOLS = new Set(["bash"]);
-// pi-config's own tools that only draw UI (ask-user.ts, checklist.ts)
-const UI_TOOLS = new Set(["ask_user", "checklist"]);
+// pi-config's own tools that only draw UI (ask-user.ts, checklist.ts, step-guide.ts)
+const UI_TOOLS = new Set(["ask_user", "checklist", "step_guide"]);
 
 // ---------- bash classification ----------
 

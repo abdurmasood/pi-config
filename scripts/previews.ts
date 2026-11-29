@@ -13,6 +13,8 @@ import askUser, { createMenu } from "../extensions/ask-user.ts";
 import checklist, { formatChecklist } from "../extensions/checklist.ts";
 import contextFooter from "../extensions/context-footer.ts";
 import { quiet } from "../extensions/quiet-tools.ts";
+import { formatRecap } from "../extensions/recap.ts";
+import stepGuide, { createGuide } from "../extensions/step-guide.ts";
 
 const OUT = process.env.OUT_DIR ?? "docs";
 const THEME = process.env.THEME_FILE ?? "themes/black-mono.json";
@@ -260,7 +262,40 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "quiet-tools.svg"), svg("⌃O  quiet tools", COLS, rows));
 }
 
-// 7. Banner (README header): quiet, typographic
+// 7. Step guide: the real screen, on its second step
+{
+	const { pi, tools } = mockPi();
+	stepGuide(pi);
+	const title = "Turn on dictation";
+	const steps = [
+		"Open System Settings.",
+		"Click Keyboard in the list on the left.",
+		"Scroll down to Dictation and switch it on.",
+		"Press the microphone key and say a few words.",
+	];
+	const guide = createGuide(title, steps, 1, theme as any, { matches: () => false } as any, () => {}, () => {});
+	const rows: Row[] = [
+		{ line: tools.step_guide.renderCall({ title, steps }, theme, {}).render(COLS)[0], bg: color("toolPendingBg") },
+		...guide.render(COLS - 4).map((line, i) => ({ line, gapBefore: i === 0 ? 14 : 0 })),
+	];
+	writeFileSync(join(OUT, "step-guide.svg"), svg("one step at a time", COLS, rows));
+}
+
+// 8. Recap: the real widget lines above a stand-in editor
+{
+	const recap = { done: "Pick menu is working now. Run /reload to turn it on.", next: "Want me to build read aloud next?" };
+	const edge = theme.fg("border", "─".repeat(COLS - 4));
+	const rows: Row[] = [
+		...formatRecap(recap, theme as any).map((line) => ({ line: ` ${line}` })),
+		{ line: edge, gapBefore: 8 },
+		{ line: "" },
+		{ line: edge },
+		{ line: footer({ pct: 23, branch: "main" }).render(COLS)[0] },
+	];
+	writeFileSync(join(OUT, "recap.svg"), svg("recap", COLS, rows));
+}
+
+// 9. Banner (README header): quiet, typographic
 {
 	const width = Math.round(COLS * CW + PAD * 2);
 	const height = 200;
@@ -279,4 +314,4 @@ mkdirSync(OUT, { recursive: true });
 	writeFileSync(join(OUT, "banner.svg"), banner);
 }
 
-console.log(`Wrote ${OUT}/footer.svg, context.svg, ask-mode.svg, ask-user.svg, checklist.svg, quiet-tools.svg, banner.svg`);
+console.log(`Wrote ${OUT}/footer.svg, context.svg, ask-mode.svg, ask-user.svg, checklist.svg, quiet-tools.svg, step-guide.svg, recap.svg, banner.svg`);
