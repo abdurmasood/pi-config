@@ -5,7 +5,7 @@
  *   Done: what was finished most recently
  *   Next: what is waiting now
  *
- * - shows after 10 minutes without a key press or agent activity, and when a
+ * - shows after 5 minutes without a key press or agent activity, and when a
  *   session with history is opened
  * - /recap shows it right away
  * - goes away with your next message
@@ -18,7 +18,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 
 const NAME = "recap";
-const IDLE_MS = 10 * 60 * 1000;
+const IDLE_MS = 5 * 60 * 1000;
 /** Let a reopened session draw itself before asking for the recap. */
 const REOPEN_DELAY_MS = 1500;
 /** How much of the conversation the model reads, newest first. */

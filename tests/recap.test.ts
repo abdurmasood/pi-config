@@ -49,7 +49,7 @@ assert.deepEqual(formatRecap({ done: "built the menu", next: "pick one" }, tagge
 
 // ---------- the extension ----------
 
-// Our own clock and timers, so ten minutes pass at once.
+// Our own clock and timers, so five minutes pass at once.
 let clock = 1_000_000;
 Date.now = () => clock;
 type Timer = { run: () => void; delay: number; cleared: boolean; unref(): void };
@@ -123,19 +123,19 @@ await handlers.session_start({ reason: "startup" }, ctx);
 assert.equal(waiting().length, 0);
 assert.ok(keyPress, "listens for key presses");
 
-// after the agent finishes, the recap waits for ten quiet minutes
+// after the agent finishes, the recap waits for five quiet minutes
 history = entries;
 await handlers.agent_start({}, ctx);
 await handlers.agent_settled({ aborted: false }, ctx);
-assert.equal(waiting()[0].delay, 10 * MINUTE);
+assert.equal(waiting()[0].delay, 5 * MINUTE);
 
 // typing counts as being here: the wait starts again from the last key
-clock += 8 * MINUTE;
+clock += 4 * MINUTE;
 assert.equal(keyPress!("x"), undefined, "key presses pass through untouched");
-clock -= 8 * MINUTE;
-await ring(); // ten minutes after the agent finished, two after the last key
+clock -= 4 * MINUTE;
+await ring(); // five minutes after the agent finished, one after the last key
 assert.equal(requests.length, 0);
-assert.equal(waiting()[0].delay, 8 * MINUTE);
+assert.equal(waiting()[0].delay, 4 * MINUTE);
 await ring();
 assert.equal(requests.length, 1);
 assert.deepEqual(shown(), RECAP);
@@ -207,7 +207,7 @@ answer = async () => ({ stopReason: "stop", content: [{ type: "text", text: "I c
 await commands.recap.handler("", ctx);
 assert.equal(notes[2], "No recap: the model's answer made no sense");
 
-// opening a session that has work in it shows the recap without the ten-minute wait
+// opening a session that has work in it shows the recap without the five-minute wait
 answer = async () => ({ stopReason: "stop", content: [{ type: "text", text: RECAP.join("\n") }] });
 for (const reason of ["resume", "startup"]) {
 	const before: number = requests.length;
