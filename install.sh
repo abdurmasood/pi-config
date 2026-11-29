@@ -183,18 +183,23 @@ else
 	"$PI" install "$REPO"
 fi
 
-# keybindings.json -> symlink into the repo
-if [ -L "$KEYBINDINGS" ] && [ "$(readlink "$KEYBINDINGS")" = "$REPO/keybindings.json" ]; then
-	info "keybindings.json already linked"
-else
-	if [ -e "$KEYBINDINGS" ] || [ -L "$KEYBINDINGS" ]; then
-		BACKUP="$KEYBINDINGS.bak.$(date +%Y%m%d%H%M%S)"
-		mv "$KEYBINDINGS" "$BACKUP"
-		warn "Existing keybindings.json moved to $BACKUP (the repo copy is now used)"
+# Agent-dir files pi only reads from ~/.pi/agent -> symlink into the repo
+link_into_repo() { # $1 = file name in the repo root
+	local dest="$AGENT_DIR/$1" backup
+	if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$REPO/$1" ]; then
+		info "$1 already linked"
+		return
 	fi
-	ln -s "$REPO/keybindings.json" "$KEYBINDINGS"
-	info "keybindings.json linked to the repo"
-fi
+	if [ -e "$dest" ] || [ -L "$dest" ]; then
+		backup="$dest.bak.$(date +%Y%m%d%H%M%S)"
+		mv "$dest" "$backup"
+		warn "Existing $1 moved to $backup (the repo copy is now used)"
+	fi
+	ln -s "$REPO/$1" "$dest"
+	info "$1 linked to the repo"
+}
+link_into_repo keybindings.json
+link_into_repo APPEND_SYSTEM.md
 
 apply_defaults "$REPO"
 

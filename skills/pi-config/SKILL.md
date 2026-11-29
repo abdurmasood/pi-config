@@ -27,6 +27,7 @@ All changes go into the repo folder from the settings entry:
 |---|---|
 | New or changed extension | `extensions/<name>.ts`, or `extensions/<name>/index.ts` for multi-file ones |
 | Keybindings | `keybindings.json` (`~/.pi/agent/keybindings.json` is a symlink to it) |
+| Response style / extra system-prompt rules | `APPEND_SYSTEM.md` (`~/.pi/agent/APPEND_SYSTEM.md` is a symlink to it; dev installs only) |
 | Skill | `skills/<name>/SKILL.md` |
 | Prompt template | `prompts/<name>.md` (every `.md` there becomes a `/<name>` command, so no READMEs in that folder) |
 | Theme | `themes/<name>.json` |

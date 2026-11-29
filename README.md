@@ -32,6 +32,7 @@ Folder, branch, model, and how full the context is.
 
 - `⌥T` cycles thinking level (moved from `⇧Tab`)
 - `black-mono` theme
+- Short, plain-prose replies (`APPEND_SYSTEM.md`, dev install only)
 
 `⌥` keys need *Option as Alt* enabled in your terminal.
 
