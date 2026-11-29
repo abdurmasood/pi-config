@@ -15,6 +15,7 @@ import contextFooter from "../extensions/context-footer.ts";
 import { quiet } from "../extensions/quiet-tools.ts";
 import { formatRecap } from "../extensions/recap.ts";
 import stepGuide, { createGuide } from "../extensions/step-guide.ts";
+import { widgetLines } from "../extensions/subagents.ts";
 
 const OUT = process.env.OUT_DIR ?? "docs";
 const THEME = process.env.THEME_FILE ?? "themes/black-mono.json";
@@ -28,6 +29,7 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 
 const theme = {
 	fg: (token: string, text: string) => `\x1b[38;2;${rgb(color(token))}m${text}\x1b[39m`,
 	bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
+	strikethrough: (text: string) => `\x1b[9m${text}\x1b[29m`,
 };
 
 const BG = themeJson.export?.pageBg ?? "#000000";
@@ -36,12 +38,13 @@ const TEXT = color("text");
 
 // ---------- ANSI -> spans -> SVG ----------
 
-type Span = { text: string; fg: string; col: number; bold: boolean };
+type Span = { text: string; fg: string; col: number; bold: boolean; strike: boolean };
 
 function parseAnsi(line: string): Span[] {
 	const spans: Span[] = [];
 	let fg = TEXT;
 	let bold = false;
+	let strike = false;
 	let col = 0;
 	for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {
 		const m = part.match(/^\x1b\[([0-9;]*)m$/);
@@ -51,10 +54,12 @@ function parseAnsi(line: string): Span[] {
 			else if (codes[0] === "39" || codes[0] === "0") fg = TEXT;
 			if (codes[0] === "1") bold = true;
 			else if (codes[0] === "22" || codes[0] === "0") bold = false;
+			if (codes[0] === "9") strike = true;
+			else if (codes[0] === "29" || codes[0] === "0") strike = false;
 			continue;
 		}
 		if (!part) continue;
-		spans.push({ text: part, fg, col, bold });
+		spans.push({ text: part, fg, col, bold, strike });
 		col += [...part].length;
 	}
 	return spans;
@@ -78,7 +83,7 @@ function svg(title: string, cols: number, rows: Row[]): string {
 		if (row.bg) body.push(`<rect x="${PAD - 8}" y="${y - 2}" width="${width - PAD * 2 + 16}" height="${LH}" fill="${row.bg}"/>`);
 		const tspans = parseAnsi(row.line)
 			.filter((s) => s.text.trim())
-			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}"${s.bold ? ' font-weight="bold"' : ""}>${esc(s.text)}</tspan>`)
+			.map((s) => `<tspan x="${(PAD + s.col * CW).toFixed(1)}" fill="${s.fg}"${s.bold ? ' font-weight="bold"' : ""}${s.strike ? ' text-decoration="line-through"' : ""}>${esc(s.text)}</tspan>`)
 			.join("");
 		body.push(`<text y="${y + 15}">${tspans}</text>`);
 		y += LH;
@@ -232,10 +237,16 @@ mkdirSync(OUT, { recursive: true });
 	const { pi, tools } = mockPi();
 	checklist(pi);
 	const steps = ["Add the style file", "Update the installer", "Test it", "Push to GitHub"].map((text, i) => ({ text, done: i < 2 }));
+	const helper = { id: 1, task: "", files: [], cwd: "/", status: "running" as const, toolCalls: 0, turns: 0, cost: 0, report: "", stderr: "" };
+	const helpers = [
+		{ ...helper, name: "check-the-installer", startedAt: 10_000, lastAction: "running a command" },
+		{ ...helper, id: 2, name: "update-readme", startedAt: 85_000, lastAction: "editing README.md" },
+	];
 	const edge = theme.fg("border", "─".repeat(COLS - 4));
 	const rows: Row[] = [
 		{ line: tools.checklist.renderCall({ steps }, theme, { argsComplete: true }).render(COLS)[0], bg: color("toolSuccessBg") },
 		...formatChecklist(steps, theme as any).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 14 : 0 })),
+		...widgetLines(helpers, theme.fg, 130_000, theme.bold).map((line, i) => ({ line: ` ${line}`, gapBefore: i === 0 ? 12 : 0 })),
 		{ line: edge, gapBefore: 8 },
 		{ line: "" },
 		{ line: edge },
