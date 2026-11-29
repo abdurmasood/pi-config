@@ -12,6 +12,9 @@ import subagents, {
 	type Run,
 } from "../extensions/subagents.ts";
 
+// When the checks run inside a subagent, this is set and the extension would stay off.
+delete process.env.PI_CONFIG_SUBAGENT;
+
 // ---------- helpers ----------
 
 const args = buildArgs("Fix the footer", ["extensions/context-footer.ts"], "anthropic/claude", "high");
@@ -159,3 +162,53 @@ const childTools: Record<string, any> = {};
 subagents({ ...pi, registerTool: (t: any) => (childTools[t.name] = t) }, spawner);
 assert.equal(childTools.start_subagent, undefined);
 delete process.env[CHILD_ENV];
+
+// ---------- robustness (from the review) ----------
+
+{
+	const tools2: Record<string, any> = {};
+	const h2: Record<string, Function> = {};
+	const sent2: any[] = [];
+	const spawned2: FakeProc[] = [];
+	subagents(
+		{ ...pi, on: (e: string, f: Function) => (h2[e] = f), registerTool: (t: any) => (tools2[t.name] = t), sendMessage: (m: any) => sent2.push(m) },
+		(() => {
+			const p = new FakeProc();
+			spawned2.push(p);
+			return p;
+		}) as any,
+	);
+	// a ctx that goes stale (throws on every getter) after the session is replaced
+	let stale = false;
+	const staleCtx: any = {
+		get hasUI() {
+			if (stale) throw new Error("stale ctx");
+			return true;
+		},
+		get ui() {
+			if (stale) throw new Error("stale ctx");
+			return ctx.ui;
+		},
+		cwd: "/repo",
+		model: ctx.model,
+	};
+	await h2.session_start({}, staleCtx);
+	await tools2.start_subagent.execute("1", { name: "a", task: "x" }, undefined, undefined, staleCtx);
+	await tools2.start_subagent.execute("2", { name: "b", task: "x" }, undefined, undefined, staleCtx);
+	await h2.session_shutdown({}, staleCtx);
+	stale = true;
+	// children close after the session is gone: must not throw
+	spawned2[0].emit("close", null, "SIGTERM");
+	spawned2[1].emit("close", null, "SIGTERM");
+	assert.equal(sent2.length, 0, "no report into a dead session");
+
+	// exit without close (a grandchild holds the pipes): finishes after 2s
+	await h2.session_start({}, ctx);
+	await tools2.start_subagent.execute("3", { name: "c", task: "x" }, undefined, undefined, ctx);
+	const p = spawned2[2];
+	p.send({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }] } });
+	p.emit("exit", 0, null);
+	await new Promise((r) => setTimeout(r, 2100));
+	assert.equal(sent2.length, 1);
+	assert.match(sent2[0].content, /finished/);
+}

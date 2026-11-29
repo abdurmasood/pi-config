@@ -179,11 +179,18 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 
 	const running = () => [...runs.values()].filter((r) => r.status === "running");
 
+	// Runs from child-process callbacks: anything that throws there would crash pi,
+	// and a ctx from a replaced session throws on every getter. So stop when not alive, and catch.
 	function render() {
+		if (!alive) return;
 		const list = running();
-		if (ui?.hasUI) {
-			const theme = ui.ui.theme;
-			ui.ui.setWidget(WIDGET, list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s)) : undefined);
+		try {
+			if (ui?.hasUI) {
+				const theme = ui.ui.theme;
+				ui.ui.setWidget(WIDGET, list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s)) : undefined);
+			}
+		} catch {
+			ui = undefined;
 		}
 		if (list.length && !ticker) {
 			ticker = setInterval(render, 1000);
@@ -206,9 +213,11 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 			run.status = "failed";
 			run.error ||= signal ? `Stopped by signal ${signal}` : `pi exited with code ${code}`;
 		} else run.status = "done";
+		runs.delete(run.id);
 		render();
 		if (!alive) return;
-		pi.sendMessage(
+		try {
+			pi.sendMessage(
 			{
 				customType: MESSAGE_TYPE,
 				content: reportMessage(run),
@@ -226,7 +235,9 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 			// Wake the main agent if idle; if busy, it sees the report before its next step.
 			{ triggerTurn: true, deliverAs: "steer" },
 		);
-		runs.delete(run.id);
+		} catch {
+			/* session went away; nobody to report to */
+		}
 	}
 
 	function stop(run: Run) {
@@ -275,17 +286,34 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 				/* not JSON */
 			}
 		};
-		proc.stdout?.on("data", (d) => {
-			const lines = (buffer + d.toString()).split("\n");
+		// utf8 decoding keeps multi-byte characters split across chunks intact
+		proc.stdout?.setEncoding?.("utf8");
+		proc.stderr?.setEncoding?.("utf8");
+		proc.stdout?.on("data", (d: string) => {
+			// Split only the new text, so a long line in many chunks isn't rescanned each time
+			const lines = String(d).split("\n");
+			lines[0] = buffer + lines[0];
 			buffer = lines.pop() ?? "";
 			lines.forEach(line);
 		});
-		proc.stderr?.on("data", (d) => {
-			run.stderr = (run.stderr + d.toString()).slice(-4000);
+		proc.stderr?.on("data", (d: string) => {
+			run.stderr = (run.stderr + String(d)).slice(-4000);
 		});
-		proc.on("close", (code, signal) => {
+		const done = (code: number | null, signal: NodeJS.Signals | null) => {
 			line(buffer);
+			buffer = "";
 			finish(run, code, signal);
+		};
+		proc.on("close", done);
+		// "close" waits for stdout/stderr to close; a process the child left behind can hold them
+		// open forever. So once the child has exited, give "close" 2s, then finish anyway.
+		proc.on("exit", (code, signal) => {
+			setTimeout(() => {
+				if (run.status !== "running") return;
+				proc.stdout?.destroy?.();
+				proc.stderr?.destroy?.();
+				done(code, signal);
+			}, 2000).unref?.();
 		});
 		proc.on("error", (err) => finish(run, null, null, err));
 		render();
@@ -298,6 +326,13 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 		render();
 	});
 	pi.on("session_shutdown", async () => {
+		// Clear the widget while ctx is still valid, then go quiet.
+		try {
+			if (ui?.hasUI) ui.ui.setWidget(WIDGET, undefined);
+		} catch {
+			/* already stale */
+		}
+		ui = undefined;
 		alive = false;
 		for (const r of running()) stop(r);
 		if (ticker) clearInterval(ticker);
