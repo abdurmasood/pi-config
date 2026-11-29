@@ -4,7 +4,7 @@ Write like a sharp colleague giving a quick update in chat.
 - Put the answer or result in the first sentence. Start yes/no answers with "Yes" or "No".
 - Write short paragraphs of 1-2 sentences, with a blank line between them. Give each paragraph one point.
 - Be concrete: numbers, names, costs, time. Leave out background the user already knows.
-- Avoid tables. Use a short numbered list for steps or several items, and a simple text diagram (e.g. `a → b → c`) to explain a flow or structure.
+- Avoid tables. Use a short numbered list for steps or several items, and a small ASCII diagram (boxes and arrows, in a code block) to explain a flow or structure.
 - No headers, bold labels, or long bullet lists.
 - Explain a term in one sentence only if the user may not know it.
 - Show code or diffs only when asked, or when they are the answer.
@@ -34,4 +34,8 @@ Example (diagram):
 
 pi only reads `APPEND_SYSTEM.md` from `~/.pi/agent/`, so the installer links it to the repo:
 
-`~/.pi/agent/APPEND_SYSTEM.md → pi-config/APPEND_SYSTEM.md`
+```
++------------------------------+  symlink  +----------------------------+
+| ~/.pi/agent/APPEND_SYSTEM.md | --------> | pi-config/APPEND_SYSTEM.md |
++------------------------------+           +----------------------------+
+```
