@@ -78,12 +78,15 @@ const short = (s: string, n: number) => {
 	return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-/** One-line description of a tool call, e.g. "edit src/a.ts" or "bash: npm test". */
+/** Plain-words description of a tool call, e.g. "editing a.ts" or "running a command". */
 export function describeAction(tool: string, args: any): string {
 	const p = args?.path ?? args?.file_path;
-	if (typeof p === "string") return `${tool} ${short(p, 50)}`;
-	if (tool === "bash" && typeof args?.command === "string") return `bash: ${short(args.command, 50)}`;
-	return tool;
+	const file = typeof p === "string" ? short(path.basename(p), 40) : "";
+	if (tool === "read") return file ? `reading ${file}` : "reading";
+	if (tool === "edit" || tool === "write") return file ? `editing ${file}` : "editing";
+	if (tool === "bash") return "running a command";
+	if (tool === "grep" || tool === "find" || tool === "ls") return "searching files";
+	return `using ${tool}`;
 }
 
 const textOf = (message: any): string =>
@@ -134,12 +137,25 @@ export function reportMessage(run: Run, now = Date.now()): string {
 	return lines.join("\n");
 }
 
-/** Lines for the widget above the editor. */
-export function widgetLines(runs: Run[], fg: (token: string, text: string) => string, now = Date.now()): string[] {
-	return runs.map((r) => {
-		const what = r.lastAction ? ` · ${r.lastAction}` : " · starting";
-		return `${fg("accent", "⧗")} ${fg("text", r.name)} ${fg("muted", `${formatElapsed(now - r.startedAt)}${what}`)}`;
-	});
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPIN_MS = 250;
+
+/** "watch-model-round" -> "Watch model round". */
+export const displayName = (name: string) => name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** Lines for the widget above the editor: a title, then one lined-up row per helper. */
+export function widgetLines(runs: Run[], fg: (token: string, text: string) => string, now = Date.now(), bold = (s: string) => s): string[] {
+	if (!runs.length) return [];
+	const names = runs.map((r) => displayName(r.name));
+	const nameWidth = Math.max(...names.map((n) => n.length));
+	const times = runs.map((r) => formatElapsed(now - r.startedAt));
+	const timeWidth = Math.max(...times.map((t) => t.length));
+	const spin = SPINNER[Math.floor(now / SPIN_MS) % SPINNER.length];
+	const rows = runs.map(
+		(r, i) =>
+			`${fg("accent", "┃")} ${fg("accent", spin)} ${fg("text", names[i].padEnd(nameWidth))}  ${fg("muted", times[i].padEnd(timeWidth))}  ${fg("dim", r.lastAction ?? "starting")}`,
+	);
+	return [`${bold(fg("text", "Helpers"))} ${fg("muted", `${runs.length} running`)}`, ...rows];
 }
 
 export function uniqueName(raw: string, taken: Set<string>): string {
@@ -187,13 +203,16 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 		try {
 			if (ui?.hasUI) {
 				const theme = ui.ui.theme;
-				ui.ui.setWidget(WIDGET, list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s)) : undefined);
+				ui.ui.setWidget(
+					WIDGET,
+					list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s), Date.now(), (s) => theme.bold(s)) : undefined,
+				);
 			}
 		} catch {
 			ui = undefined;
 		}
 		if (list.length && !ticker) {
-			ticker = setInterval(render, 1000);
+			ticker = setInterval(render, SPIN_MS);
 			ticker.unref?.();
 		} else if (!list.length && ticker) {
 			clearInterval(ticker);
