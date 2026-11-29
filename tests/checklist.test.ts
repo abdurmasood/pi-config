@@ -42,6 +42,7 @@ assert.equal(tool.exposure, "model-only");
 for (const rule of tool.promptGuidelines) assert.match(rule, /checklist/, "each rule names the tool");
 
 let widget: string[] | undefined;
+let label: string | undefined;
 // Read through a function: the handlers change `widget` behind the type checker's back.
 const shown = (): string[] | undefined => widget;
 const notes: string[] = [];
@@ -50,9 +51,12 @@ const ctx: any = {
 	sessionManager: { getBranch: () => entries },
 	ui: {
 		theme,
-		setWidget: (key: string, lines: string[] | undefined) => {
-			assert.equal(key, "checklist");
-			widget = lines;
+		setWidget: (key: string, content: any) => {
+			assert.equal(key, "plan-and-helpers");
+			const lines: string[] | undefined = content?.().render(200);
+			label = lines?.[0];
+			// drop the label and the one space of left padding
+			widget = lines?.slice(1).map((l) => l.slice(1));
 		},
 		notify: (message: string) => notes.push(message),
 	},
@@ -78,6 +82,7 @@ assert.equal(result.content[0].text, "Checklist shown: 0 of 2 done. Next: Add th
 result = await call([{ text: "Add the file", done: true }, { text: "Test it" }]);
 assert.deepEqual(shown(), ["✓ ~Add the file~", "▸ Test it"]);
 assert.equal(result.content[0].text, "Checklist shown: 1 of 2 done. Next: Test it");
+assert.equal(label, " Plan · 1 of 2");
 
 // an unfinished list survives a reload and the next message
 await reload();

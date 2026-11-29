@@ -57,11 +57,10 @@ assert.match(msg, /^Subagent "footer" finished after 1m 5s \(1 tool calls\)\./);
 assert.match(msg, /Its report:\nChanged a.ts/);
 assert.match(msg, /Check its changes/);
 
-assert.deepEqual(widgetLines([{ ...run, status: "running" }], (_t, s) => s, 10_000), ["", "⠋ Footer 10s"]);
+assert.deepEqual(widgetLines([{ ...run, status: "running" }], (_t, s) => s, 10_000), ["⠋ Footer 10s"]);
 // several helpers line up: names padded to the longest
 const second: Run = { ...run, id: 2, name: "check-readme", startedAt: 5_000 };
 assert.deepEqual(widgetLines([{ ...run, status: "running" }, second], (t, s) => `<${t}>${s}`, 70_000), [
-	"",
 	"<accent>⠋ <muted>Footer       1m 10s",
 	"<accent>⠋ <muted>Check readme 1m 5s",
 ]);
@@ -115,7 +114,7 @@ const ctx: any = {
 	model: { provider: "anthropic", id: "claude-x" },
 	ui: {
 		theme: { fg: (_t: string, s: string) => s, bold: (s: string) => s },
-		setWidget: (_k: string, v: string[] | undefined) => (widget = v),
+		setWidget: (_k: string, v: any) => (widget = v?.().render(200).map((l: string) => l.slice(1))),
 		notify() {},
 		select: async (_title: string, options: string[]) => selects.shift() ?? options.at(-1),
 	},
@@ -129,7 +128,7 @@ assert.equal(spawned[0].cwd, "/repo");
 assert.equal(spawned[0].env[CHILD_ENV], "1", "child knows it's a subagent");
 assert.ok(spawned[0].args.includes("anthropic/claude-x"), "same model");
 assert.ok(spawned[0].args.includes("medium"), "same thinking level");
-assert.equal(widget?.length, 2);
+assert.deepEqual(widget?.[0], "Helpers · 1 running");
 assert.match(widget?.[1] ?? "", /^. Footer colors 0s$/);
 
 const child = spawned[0].proc;

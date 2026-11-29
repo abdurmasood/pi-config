@@ -6,7 +6,7 @@
  * subagent finishes, its report arrives in the chat as a message, which wakes
  * the main agent if it is idle. So long jobs don't fill the main context.
  *
- * - a widget above the editor lists running subagents and what each is doing
+ * - running subagents show above the editor as "Helpers", next to the plan when the window is wide
  * - /subagents lists them and lets you stop one
  * - at most 4 run at once; subagents can't start their own subagents
  * - quitting or switching session stops them
@@ -22,10 +22,10 @@ import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { setSection } from "./shared/above-editor.ts";
 
 const TOOL = "start_subagent";
 const MESSAGE_TYPE = "subagent-result";
-const WIDGET = "subagents";
 const MAX_RUNNING = 4;
 const MAX_REPORT_CHARS = 8000;
 /** Set in the child's environment so it doesn't offer start_subagent itself. */
@@ -143,17 +143,13 @@ const SPIN_MS = 250;
 /** "watch-model-round" -> "Watch model round". */
 export const displayName = (name: string) => name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** Lines for the widget above the editor: a gap, then a spinner, the name and the time, lined up. */
+/** One row per helper for the block above the editor: a spinner, the name and the time, lined up. */
 export function widgetLines(runs: Run[], fg: (token: string, text: string) => string, now = Date.now()): string[] {
 	if (!runs.length) return [];
 	const names = runs.map((r) => displayName(r.name));
 	const nameWidth = Math.max(...names.map((n) => n.length));
 	const spin = SPINNER[Math.floor(now / SPIN_MS) % SPINNER.length];
-	// The blank first line keeps the helpers apart from the plan above them.
-	return [
-		"",
-		...runs.map((r, i) => `${fg("accent", spin)} ${fg("muted", `${names[i].padEnd(nameWidth)} ${formatElapsed(now - r.startedAt)}`)}`),
-	];
+	return runs.map((r, i) => `${fg("accent", spin)} ${fg("muted", `${names[i].padEnd(nameWidth)} ${formatElapsed(now - r.startedAt)}`)}`);
 }
 
 export function uniqueName(raw: string, taken: Set<string>): string {
@@ -201,7 +197,13 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 		try {
 			if (ui?.hasUI) {
 				const theme = ui.ui.theme;
-				ui.ui.setWidget(WIDGET, list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s)) : undefined);
+				setSection(
+					ui.ui,
+					"helpers",
+					list.length
+						? { label: theme.fg("dim", `Helpers · ${list.length} running`), lines: widgetLines(list, (t, s) => theme.fg(t as any, s)) }
+						: undefined,
+				);
 			}
 		} catch {
 			ui = undefined;
@@ -342,7 +344,7 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 	pi.on("session_shutdown", async () => {
 		// Clear the widget while ctx is still valid, then go quiet.
 		try {
-			if (ui?.hasUI) ui.ui.setWidget(WIDGET, undefined);
+			if (ui?.hasUI) setSection(ui.ui, "helpers", undefined);
 		} catch {
 			/* already stale */
 		}
