@@ -4,8 +4,7 @@
  * Adds a `checklist` tool. Before a job with several steps the model lists
  * them; the list stays above the editor and each step is ticked when done.
  *
- * - a title with a progress bar, then the steps on a thin rail
- * - ✓ done (crossed out), ▸ the step being worked on, ○ to do
+ * - quiet: ✓ done (dim, crossed out), ▸ the step being worked on (bright), later steps dim
  * - a finished list goes away with your next message
  * - /checklist clears it by hand
  *
@@ -18,9 +17,8 @@ import { Container, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 const NAME = "checklist";
-/** pi cuts widgets off at 10 lines; stay under it (title included) and say how many steps are hidden. */
-const MAX_LINES = 9;
-const BAR_CELLS = 10;
+/** pi cuts widgets off at 10 lines; stay under it and say how many steps are hidden. */
+const MAX_LINES = 8;
 
 export interface Step {
 	text: string;
@@ -41,38 +39,26 @@ function clean(raw: unknown): Step[] {
 
 const allDone = (steps: Step[]) => steps.length > 0 && steps.every((s) => s.done);
 
-/** Progress bar: one cell per step, or BAR_CELLS cells scaled for long lists. */
-function progressBar(done: number, total: number, theme: Pick<Theme, "fg">): string {
-	const cells = Math.min(total, BAR_CELLS);
-	const filled = done === total ? cells : Math.floor((done / total) * cells);
-	return theme.fg("success", "▰".repeat(filled)) + theme.fg("dim", "▱".repeat(cells - filled));
-}
-
-/** Widget lines: a title with progress, then every step, or a window around the current one. */
+/** Widget lines: every step, or a window around the current one when the list is long. */
 export function formatChecklist(
 	steps: Step[],
-	theme: Pick<Theme, "fg" | "bold" | "strikethrough">,
+	theme: Pick<Theme, "fg" | "strikethrough">,
 	maxLines = MAX_LINES,
 ): string[] {
 	const current = steps.findIndex((s) => !s.done);
-	const done = steps.filter((s) => s.done).length;
-	const title = `${theme.bold(theme.fg("text", "Plan"))} ${progressBar(done, steps.length, theme)} ${theme.fg("muted", `${done}/${steps.length}`)}`;
-	const rail = theme.fg("border", "│");
 	const line = (step: Step, i: number) => {
-		if (step.done) return `${rail} ${theme.fg("success", "✓")} ${theme.fg("dim", theme.strikethrough(step.text))}`;
-		if (i === current) return `${theme.fg("accent", "┃")} ${theme.fg("accent", "▸")} ${theme.bold(theme.fg("text", step.text))}`;
-		return `${rail} ${theme.fg("dim", "○")} ${theme.fg("muted", step.text)}`;
+		if (step.done) return theme.fg("dim", `✓ ${theme.strikethrough(step.text)}`);
+		if (i === current) return `${theme.fg("accent", "▸")} ${theme.fg("text", step.text)}`;
+		return theme.fg("dim", `  ${step.text}`);
 	};
-	const room = maxLines - 1;
-	if (steps.length <= room) return [title, ...steps.map(line)];
+	if (steps.length <= maxLines) return steps.map(line);
 
-	const shown = room - 1;
+	const shown = maxLines - 1;
 	const anchor = current < 0 ? steps.length : current;
 	const start = Math.max(0, Math.min(anchor - 1, steps.length - shown));
 	return [
-		title,
 		...steps.slice(start, start + shown).map((step, i) => line(step, start + i)),
-		`${rail} ${theme.fg("muted", `… and ${steps.length - shown} more`)}`,
+		theme.fg("dim", `  … and ${steps.length - shown} more`),
 	];
 }
 

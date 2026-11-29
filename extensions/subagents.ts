@@ -143,19 +143,17 @@ const SPIN_MS = 250;
 /** "watch-model-round" -> "Watch model round". */
 export const displayName = (name: string) => name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** Lines for the widget above the editor: a title, then one lined-up row per helper. */
-export function widgetLines(runs: Run[], fg: (token: string, text: string) => string, now = Date.now(), bold = (s: string) => s): string[] {
+/** Lines for the widget above the editor: a gap, then a spinner, the name and the time, lined up. */
+export function widgetLines(runs: Run[], fg: (token: string, text: string) => string, now = Date.now()): string[] {
 	if (!runs.length) return [];
 	const names = runs.map((r) => displayName(r.name));
 	const nameWidth = Math.max(...names.map((n) => n.length));
-	const times = runs.map((r) => formatElapsed(now - r.startedAt));
-	const timeWidth = Math.max(...times.map((t) => t.length));
 	const spin = SPINNER[Math.floor(now / SPIN_MS) % SPINNER.length];
-	const rows = runs.map(
-		(r, i) =>
-			`${fg("accent", "┃")} ${fg("accent", spin)} ${fg("text", names[i].padEnd(nameWidth))}  ${fg("muted", times[i].padEnd(timeWidth))}  ${fg("dim", r.lastAction ?? "starting")}`,
-	);
-	return [`${bold(fg("text", "Helpers"))} ${fg("muted", `${runs.length} running`)}`, ...rows];
+	// The blank first line keeps the helpers apart from the plan above them.
+	return [
+		"",
+		...runs.map((r, i) => `${fg("accent", spin)} ${fg("muted", `${names[i].padEnd(nameWidth)} ${formatElapsed(now - r.startedAt)}`)}`),
+	];
 }
 
 export function uniqueName(raw: string, taken: Set<string>): string {
@@ -203,10 +201,7 @@ export default function (pi: ExtensionAPI, spawner: Spawner = (c, a, o) => spawn
 		try {
 			if (ui?.hasUI) {
 				const theme = ui.ui.theme;
-				ui.ui.setWidget(
-					WIDGET,
-					list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s), Date.now(), (s) => theme.bold(s)) : undefined,
-				);
+				ui.ui.setWidget(WIDGET, list.length ? widgetLines(list, (t, s) => theme.fg(t as any, s)) : undefined);
 			}
 		} catch {
 			ui = undefined;
