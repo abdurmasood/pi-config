@@ -5,7 +5,7 @@
  * them; the list stays above the editor and each step is ticked when done.
  *
  * - shown under a grey "Plan · 2 of 5" label, next to the helpers when the window is wide
- * - quiet: ✓ done (dim, crossed out), ▸ the step being worked on (bright), later steps dim
+ * - quiet: ✓ done (dim, crossed out), ☐ the step being worked on (bright), later steps dim
  * - a finished list goes away with your next message
  * - /checklist clears it by hand
  *
@@ -50,7 +50,7 @@ export function formatChecklist(
 	const current = steps.findIndex((s) => !s.done);
 	const line = (step: Step, i: number) => {
 		if (step.done) return theme.fg("dim", `✓ ${theme.strikethrough(step.text)}`);
-		if (i === current) return `${theme.fg("accent", "▸")} ${theme.fg("text", step.text)}`;
+		if (i === current) return `${theme.fg("accent", "☐")} ${theme.fg("text", step.text)}`;
 		return theme.fg("dim", `  ${step.text}`);
 	};
 	if (steps.length <= maxLines) return steps.map(line);
