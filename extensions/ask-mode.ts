@@ -5,8 +5,9 @@
  * (shift+tab is freed by moving app.thinking.cycle to alt+t in ~/.pi/agent/keybindings.json)
  * - edit / write are blocked
  * - read / grep / find / ls run normally
- * - bash: known read-only commands run, destructive ones are blocked,
- *   anything uncertain asks you first
+ * - bash: known writes are blocked; scripts/build tools and CLI calls that
+ *   look like changes ask first; everything else runs without asking
+ * - codemode runs (the tools it calls are checked one by one)
  * - any other tool asks you first (with "always allow this session")
  *
  * The tool list sent to the model is left unchanged (keeps the prompt cache
@@ -18,7 +19,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 const ENTRY_TYPE = "ask-mode";
 const LEGACY_ENTRY_TYPE = "read-only-mode";
-const ALWAYS_ALLOWED_TOOLS = new Set(["read", "grep", "find", "ls"]);
+// codemode is safe: every tool it calls goes through this same check
+const ALWAYS_ALLOWED_TOOLS = new Set(["read", "grep", "find", "ls", "codemode"]);
 const ALWAYS_BLOCKED_TOOLS = new Set(["edit", "write"]);
 const SHELL_TOOLS = new Set(["bash"]);
 
@@ -26,18 +28,38 @@ const SHELL_TOOLS = new Set(["bash"]);
 
 type Verdict = { kind: "allow" } | { kind: "ask"; why: string } | { kind: "block"; why: string };
 
+// Known read-only commands (checked before the generic rules below)
 const SAFE_COMMANDS = new Set([
 	"cat", "head", "tail", "less", "more", "wc", "sort", "uniq", "diff", "cmp", "comm", "file", "stat",
-	"du", "df", "tree", "which", "whereis", "type", "command", "pwd", "echo", "printf", "ls", "eza", "exa",
+	"du", "df", "tree", "which", "whereis", "type", "pwd", "echo", "printf", "ls", "eza", "exa",
 	"find", "fd", "grep", "egrep", "fgrep", "rg", "ag", "jq", "yq", "awk", "sed", "cut", "tr", "column",
-	"nl", "basename", "dirname", "realpath", "readlink", "date", "cal", "whoami", "id", "uname", "env",
+	"nl", "basename", "dirname", "realpath", "readlink", "date", "cal", "whoami", "id", "uname",
 	"printenv", "ps", "uptime", "bat", "xxd", "hexdump", "od", "strings", "md5", "md5sum", "shasum",
 	"sha256sum", "tokei", "cloc", "cd", "true", "false", "test", "[", "sleep", "seq", "tac", "rev",
 	"fold", "fmt", "expand", "unexpand", "paste", "join", "lsof", "otool", "nm", "plutil",
 ]);
 
-// Commands that are safe only without arguments (otherwise they run/change something)
-const SAFE_BARE = new Set(["env", "defaults"]);
+// Run code we can't inspect (scripts, build tools, package scripts): ask
+const SCRIPT_RUNNERS = new Set([
+	"node", "nodejs", "deno", "bun", "tsx", "ts-node", "npx", "pnpx", "bunx", "npm", "pnpm", "yarn",
+	"python", "python2", "python3", "ipython", "ruby", "perl", "php", "lua", "java", "swift", "osascript",
+	"bash", "sh", "zsh", "fish", "dash", "ksh", "eval", "exec", "source", ".",
+	"make", "cmake", "ninja", "just", "task", "gradle", "gradlew", "mvn",
+]);
+
+// Commands that run the command given in their arguments: check that command instead
+const WRAPPERS = new Set(["time", "nice", "nohup", "timeout", "caffeinate", "command", "env"]);
+
+// Subcommand words that usually change something, for CLIs we don't know (gh, orca, railway, pi, ...)
+const MUTATING_VERBS = new Set([
+	"create", "new", "add", "delete", "del", "remove", "rm", "destroy", "drop", "update", "upgrade",
+	"set", "unset", "edit", "write", "put", "post", "patch", "apply", "deploy", "publish", "release",
+	"push", "pull", "merge", "commit", "close", "reopen", "comment", "review", "approve", "cancel",
+	"rerun", "enable", "disable", "archive", "rename", "fork", "clone", "sync", "import", "upload",
+	"install", "uninstall", "link", "unlink", "login", "logout", "init", "reset", "kill", "stop",
+	"start", "restart", "up", "down", "run", "exec", "send", "mv", "cp", "move", "copy", "restore",
+	"lock", "unlock", "transfer", "ready", "spawn", "open",
+]);
 
 const GIT_READ = new Set([
 	"status", "log", "diff", "show", "blame", "grep", "describe", "shortlog", "reflog", "rev-parse",
@@ -45,12 +67,18 @@ const GIT_READ = new Set([
 	"for-each-ref", "show-ref", "count-objects", "check-ignore", "var", "help",
 ]);
 const GIT_WRITE = new Set([
-	"add", "commit", "push", "pull", "merge", "rebase", "reset", "checkout", "switch", "restore", "clean",
-	"cherry-pick", "revert", "init", "clone", "rm", "mv", "apply", "am", "gc", "prune", "notes", "bisect",
+	"add", "commit", "push", "pull", "fetch", "merge", "rebase", "reset", "checkout", "switch", "restore",
+	"clean", "cherry-pick", "revert", "init", "clone", "rm", "mv", "apply", "am", "gc", "prune", "notes",
+	"bisect", "update-ref", "symbolic-ref", "update-index", "submodule", "sparse-checkout", "lfs",
+	"maintenance", "replace", "filter-branch", "filter-repo", "repack", "pack-refs", "write-tree",
+	"commit-tree", "hash-object", "fast-import", "mktag", "mktree", "read-tree", "checkout-index",
 ]);
 
+// GitButler: only these subcommands are read-only
+const BUT_READ = new Set(["status", "diff", "show", "help", "completions"]);
+
 const PKG_READ = /^(npm|pnpm|yarn|bun)\s+(ls|list|why|view|info|outdated|audit|-v|--version|config\s+get)\b/;
-const VERSION_CHECK = /^\S+\s+(--version|-v|-V|version)\s*$/;
+const VERSION_CHECK = /^\S+\s+(--version|-v|-V|version|--help|-h|help)\s*$/;
 
 const DESTRUCTIVE = [
 	/\b(rm|rmdir|mv|cp|mkdir|touch|chmod|chown|chgrp|ln|tee|truncate|dd|shred|install|unlink|rsync)\b/,
@@ -63,13 +91,7 @@ const DESTRUCTIVE = [
 	/\b(sudo|su|doas|kill|pkill|killall|reboot|shutdown|launchctl|systemctl)\b/,
 ];
 
-// Not necessarily destructive, but can run arbitrary things: ask
-const ASK = [
-	{ re: /\bfind\b[^|;&]*\s-(exec|execdir|ok|okdir)\b/, why: "find -exec runs other commands" },
-	{ re: /\bxargs\b/, why: "xargs runs other commands" },
-	{ re: /\$\(|`/, why: "command substitution" },
-	{ re: /\b(vi|vim|nvim|nano|emacs|code|subl|open)\b/, why: "opens an editor or app" },
-];
+const EDITORS = /^(vi|vim|nvim|nano|emacs|code|subl|open)$/;
 
 function classifyGit(args: string[]): Verdict {
 	// skip global options: -C <path>, -c <k=v>, --no-pager, ...
@@ -109,8 +131,20 @@ function classifyGit(args: string[]): Verdict {
 		case "worktree":
 			return positional[0] === "list" ? { kind: "allow" } : { kind: "block", why: "`git worktree` changes worktrees" };
 		default:
-			return { kind: "ask", why: `\`git ${sub}\` isn't known to be read-only` };
+			// Other git subcommands (cherry, range-diff, ...) only read
+			return { kind: "allow" };
 	}
+}
+
+function classifyBut(args: string[]): Verdict {
+	const positional = args.filter((a) => !a.startsWith("-"));
+	const [sub, sub2] = positional;
+	if (!sub || BUT_READ.has(sub)) return { kind: "allow" };
+	if (sub === "oplog" && (!sub2 || ["list", "show"].includes(sub2))) return { kind: "allow" };
+	if ((sub === "branch" || sub === "worktree") && (sub2 === "list" || sub2 === "show")) return { kind: "allow" };
+	if (sub === "pr" && (sub2 === "list" || sub2 === "show" || sub2 === "view")) return { kind: "allow" };
+	if (sub === "config" && (!sub2 || sub2 === "list" || sub2 === "get")) return { kind: "allow" };
+	return { kind: "block", why: `\`but ${sub}\` modifies the repo` };
 }
 
 /** Drop heredoc bodies and quoted string contents so their text isn't parsed as commands. */
@@ -121,24 +155,88 @@ function blankQuotes(cmd: string): string {
 		.replace(/"(?:\\.|[^"\\])*"/g, '""');
 }
 
-function classifySegment(seg: string): Verdict {
+/** Commands inside $(...), `...`, <(...) — taken from the raw text, so quotes can't hide them. */
+function substitutions(cmd: string): string[] {
+	const found: string[] = [];
+	let s = cmd;
+	let prev: string;
+	do {
+		prev = s;
+		s = s
+			.replace(/[$<>]\(([^()]*)\)/g, (_m, inner: string) => (found.push(inner), "SUBST"))
+			.replace(/`([^`]*)`/g, (_m, inner: string) => (found.push(inner), "SUBST"));
+	} while (s !== prev);
+	return found;
+}
+
+function worse(a: Verdict, b: Verdict): Verdict {
+	const rank = { allow: 0, ask: 1, block: 2 };
+	return rank[b.kind] > rank[a.kind] ? b : a;
+}
+
+function classifyWords(words: string[]): Verdict {
 	// Strip leading env assignments: FOO=bar cmd
-	const s = seg.trim().replace(/^(\w+=\S*\s+)+/, "");
-	if (!s) return { kind: "allow" };
-	const words = s.split(/\s+/);
+	while (words.length && /^\w+=/.test(words[0])) words = words.slice(1);
+	if (!words.length) return { kind: "allow" };
 	const [cmd, sub] = words;
 	const name = cmd.replace(/^.*\//, "");
+	const s = words.join(" ");
+	const args = words.slice(1);
 
-	if (name === "git") return classifyGit(words.slice(1));
+	if (/^[$`]|^SUBST/.test(cmd)) return { kind: "ask", why: "runs a command built at runtime" };
+	if (name === "git") return classifyGit(args);
+	if (name === "but") return classifyBut(args);
 	if (PKG_READ.test(s) || VERSION_CHECK.test(s)) return { kind: "allow" };
 	if (name === "command" && (sub === "-v" || sub === "-V")) return { kind: "allow" };
-	if (name === "curl" || name === "wget" || name === "http") return { kind: "ask", why: "network request" };
-	if (SAFE_BARE.has(name)) return words.length === 1 ? { kind: "allow" } : { kind: "ask", why: `\`${name}\` with arguments` };
+
+	if (WRAPPERS.has(name)) {
+		let rest = args;
+		while (rest.length && (rest[0].startsWith("-") || /^\d/.test(rest[0]))) rest = rest.slice(1);
+		return classifyWords(rest);
+	}
+	if (name === "xargs") {
+		let rest = args;
+		while (rest.length && rest[0].startsWith("-"))
+			rest = rest.slice(/^-[IinPLdEsa]$/.test(rest[0]) ? 2 : 1);
+		return classifyWords(rest);
+	}
+	if (name === "find") {
+		const i = args.findIndex((a) => /^-(exec|execdir|ok|okdir)$/.test(a));
+		if (i >= 0) {
+			const end = args.findIndex((a, j) => j > i && (a === ";" || a === "\\" || a === "+"));
+			return classifyWords(args.slice(i + 1, end < 0 ? undefined : end));
+		}
+		return { kind: "allow" };
+	}
+
+	if (EDITORS.test(name)) return { kind: "ask", why: "opens an editor or app" };
+	if (SCRIPT_RUNNERS.has(name)) return { kind: "ask", why: `\`${name}\` runs code that may change files` };
+	if (name === "wget") return { kind: "ask", why: "wget downloads to a file" };
+	if (name === "curl" || name === "http") {
+		return args.some((a) => /^(-[oOdFTX]|--(output|remote-name|data.*|form|upload-file|request|json))$/.test(a))
+			? { kind: "ask", why: "network request that writes or sends data" }
+			: { kind: "allow" };
+	}
+	if (name === "gh" && sub === "api") {
+		return args.some((a) => /^(-[XfF]|--(method|field|raw-field|input))$/.test(a))
+			? { kind: "ask", why: "`gh api` call that may change data" }
+			: { kind: "allow" };
+	}
 	if (SAFE_COMMANDS.has(name)) return { kind: "allow" };
-	return { kind: "ask", why: `\`${name}${sub && !sub.startsWith("-") ? ` ${sub}` : ""}\` isn't a known read-only command` };
+
+	// Unknown CLI: allow unless one of its first subcommand words looks like a change
+	const verb = args.filter((a) => !a.startsWith("-")).slice(0, 3).find((a) => MUTATING_VERBS.has(a));
+	if (verb) return { kind: "ask", why: `\`${name} … ${verb}\` may change something` };
+	return { kind: "allow" };
 }
 
 function classifyCommand(command: string): Verdict {
+	let worst: Verdict = { kind: "allow" };
+	for (const inner of substitutions(command)) {
+		worst = worse(worst, classifyCommand(inner));
+		if (worst.kind === "block") return worst;
+	}
+
 	const bare = blankQuotes(command)
 		// harmless redirects
 		.replace(/\d?>{1,2}\s*\/dev\/null/g, "")
@@ -149,14 +247,12 @@ function classifyCommand(command: string): Verdict {
 		const m = bare.match(re);
 		if (m) return { kind: "block", why: `\`${m[0].trim()}\` modifies files or system state` };
 	}
-	if (/>/.test(bare.replace(/<<-?\s*\S+/g, ""))) return { kind: "block", why: "output redirection writes a file" };
+	if (/>/.test(bare.replace(/<<-?\s*\S+/g, "").replace(/[<>]\(/g, ""))) return { kind: "block", why: "output redirection writes a file" };
 
-	let worst: Verdict = { kind: "allow" };
-	for (const a of ASK) if (a.re.test(bare)) worst = { kind: "ask", why: a.why };
 	for (const seg of bare.split(/\|\||&&|[|;&\n]/)) {
-		const v = classifySegment(seg);
-		if (v.kind === "block") return v;
-		if (v.kind === "ask" && worst.kind === "allow") worst = v;
+		const words = seg.trim().replace(/^[({]\s*/, "").split(/\s+/).filter(Boolean);
+		worst = worse(worst, classifyWords(words));
+		if (worst.kind === "block") return worst;
 	}
 	return worst;
 }

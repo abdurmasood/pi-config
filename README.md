@@ -14,7 +14,7 @@ Run the same command again to update. Your existing settings and keybindings are
 
 ## Ask mode · `⇧Tab`
 
-The agent can investigate but not change anything. Risky commands ask first.
+The agent can investigate but not change anything. Reads run without asking, known writes are blocked, and only scripts or commands that look like changes ask first.
 
 ![Ask mode](docs/ask-mode.svg)
 
