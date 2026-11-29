@@ -21,7 +21,8 @@ const ENTRY_TYPE = "ask-mode";
 const LEGACY_ENTRY_TYPE = "read-only-mode";
 // codemode is safe: every tool it calls goes through this same check
 const ALWAYS_ALLOWED_TOOLS = new Set(["read", "grep", "find", "ls", "codemode"]);
-const ALWAYS_BLOCKED_TOOLS = new Set(["edit", "write"]);
+// start_subagent: a subagent runs outside ask mode and could change files
+const ALWAYS_BLOCKED_TOOLS = new Set(["edit", "write", "start_subagent"]);
 const SHELL_TOOLS = new Set(["bash"]);
 
 // ---------- bash classification ----------
@@ -80,15 +81,24 @@ const BUT_READ = new Set(["status", "diff", "show", "help", "completions"]);
 const PKG_READ = /^(npm|pnpm|yarn|bun)\s+(ls|list|why|view|info|outdated|audit|-v|--version|config\s+get)\b/;
 const VERSION_CHECK = /^\S+\s+(--version|-v|-V|version|--help|-h|help)\s*$/;
 
+// Commands that change files or the system. Matched by command name (see classifyWords),
+// not anywhere in the text, so a path like ~/.pi/agent/install/ isn't mistaken for `install`.
+const DESTRUCTIVE_COMMANDS = new Set([
+	"rm", "rmdir", "mv", "cp", "mkdir", "touch", "chmod", "chown", "chgrp", "ln", "tee", "truncate", "dd",
+	"shred", "install", "unlink", "rsync", "sudo", "su", "doas", "kill", "pkill", "killall", "reboot",
+	"shutdown", "launchctl", "systemctl",
+]);
+
+// Shell keywords that can come before a command: `if rm x; then rm y; fi`
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "("]);
+
 const DESTRUCTIVE = [
-	/\b(rm|rmdir|mv|cp|mkdir|touch|chmod|chown|chgrp|ln|tee|truncate|dd|shred|install|unlink|rsync)\b/,
 	/\bsed\b[^|;&]*\s-i/,
 	/\bperl\b[^|;&]*\s-[a-z]*i/,
 	/\bfind\b[^|;&]*\s-(delete|fprint\w*|fls)\b/,
 	/\bgit\s+(add|commit|push|pull|merge|rebase|reset|checkout|switch|restore|clean|cherry-pick|revert|init|clone|rm|mv|apply|am)\b/,
 	/\b(npm|pnpm|yarn|bun)\s+(i|install|add|remove|rm|uninstall|update|up|upgrade|ci|link|unlink|publish|create|init)\b/,
 	/\b(pip3?|uv|poetry|cargo|go|gem|brew|apt|apt-get)\s+(install|uninstall|remove|add|upgrade|update|build|run|get)\b/,
-	/\b(sudo|su|doas|kill|pkill|killall|reboot|shutdown|launchctl|systemctl)\b/,
 ];
 
 const EDITORS = /^(vi|vim|nvim|nano|emacs|code|subl|open)$/;
@@ -175,11 +185,12 @@ function worse(a: Verdict, b: Verdict): Verdict {
 }
 
 function classifyWords(words: string[]): Verdict {
-	// Strip leading env assignments: FOO=bar cmd
-	while (words.length && /^\w+=/.test(words[0])) words = words.slice(1);
+	// Strip leading env assignments (FOO=bar cmd) and shell keywords (then cmd)
+	while (words.length && (/^\w+=/.test(words[0]) || SHELL_KEYWORDS.has(words[0]))) words = words.slice(1);
 	if (!words.length) return { kind: "allow" };
 	const [cmd, sub] = words;
 	const name = cmd.replace(/^.*\//, "");
+	if (DESTRUCTIVE_COMMANDS.has(name)) return { kind: "block", why: `\`${name}\` modifies files or system state` };
 	const s = words.join(" ");
 	const args = words.slice(1);
 

@@ -42,6 +42,9 @@ const expectations: Record<"allow" | "ask" | "block", string[]> = {
 		"orca worktree list",
 		"tsc --noEmit",
 		"timeout 5 cat f",
+		"ls -R ~/.pi/agent/install/releases",
+		"cd ~/.pi/agent/install/releases/1.7.0 && wc -l index.ts",
+		"grep -rn install docs",
 	],
 	ask: [
 		"pnpm test",
@@ -91,6 +94,11 @@ const expectations: Record<"allow" | "ask" | "block", string[]> = {
 		"but push",
 		"but absorb",
 		"but branch new x",
+		"if true; then rm x; fi",
+		"timeout 5 rm x",
+		"find . -exec rm {} \\;",
+		"ls && /bin/rm x",
+		"sudo -n true",
 	],
 };
 
@@ -137,6 +145,7 @@ assert.match((await handlers.before_agent_start({ messageType: "user" })).messag
 const call = (toolName: string, input: any = {}) => handlers.tool_call({ toolName, input }, ctx);
 assert.equal(await call("read"), undefined);
 assert.equal((await call("edit")).block, true);
+assert.equal((await call("start_subagent")).block, true, "subagents could change files");
 assert.equal(await call("bash", { command: "git log" }), undefined);
 assert.equal((await call("bash", { command: "rm x" })).block, true);
 assert.equal(await call("codemode", { code: "1" }), undefined, "codemode runs without asking");
