@@ -49,6 +49,7 @@ Every tool call is one line. `⌃O` or a click opens the output, diffs and file 
 ## Also
 
 - `⌥T` cycles thinking level (moved from `⇧Tab`)
+- Thinking shows live while the model thinks, then collapses to "> Thought for 12s". It lights up on hover; click it to open it again, or `⌃T` to toggle all.
 - `black-mono` theme
 - Short, plain-prose replies (`APPEND_SYSTEM.md`, dev install only)
 
